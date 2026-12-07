@@ -47,8 +47,8 @@ jobs:
         run: |
           KEY="$(echo "$SVC" | tr 'a-z-' 'A-Z_')_TAG"
           sed -i "s/^${KEY}=.*/${KEY}=${SHA}/" deploy/versions.env
-          git config user.name hpms-deploy-bot
-          git config user.email deploy-bot@users.noreply.github.com
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "deploy: $SVC @ ${SHA::7}" || echo "no change"
           git pull --rebase origin main
           git push
