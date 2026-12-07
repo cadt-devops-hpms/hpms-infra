@@ -1,0 +1,43 @@
+# Guide §9.4: TLS, routing, request IDs and the API key, in front of the 4 services.
+# A real hostname in API_HOST gets a Let's Encrypt certificate automatically;
+# API_HOST=:8080 on a laptop serves plain HTTP.
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_HOST} {
+	@noid header !X-Request-ID
+	@write_without_key {
+		method POST PUT PATCH DELETE
+		not header X-Api-Key {$API_KEY}
+	}
+
+	# `route` runs these in exactly this order. Without it Caddy sorts directives by its own
+	# built-in order and could proxy a write before the API-key check.
+	route {
+		request_header @noid X-Request-ID {http.request.uuid}
+		header @write_without_key Content-Type application/json
+		respond @write_without_key `{"statusCode":401,"message":"Missing or invalid X-Api-Key"}` 401
+		reverse_proxy /guests* guest-service:3001
+		reverse_proxy /room-types* room-service:3002
+		reverse_proxy /rooms* room-service:3002
+		reverse_proxy /reservations* reservation-service:3003
+		reverse_proxy /tasks* cleaning-service:3004
+		respond 404
+	}
+
+	# JSON access log for Loki. Caddy hides Authorization/Cookie by itself, not the API key.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Api-Key delete
+			}
+		}
+	}
+}
+
+{$GRAFANA_HOST} {
+	reverse_proxy grafana:3000
+}

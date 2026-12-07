@@ -1,0 +1,212 @@
+{
+  "info": {
+    "name": "HPMS smoke",
+    "description": "Guide \u00a713.4: 5 requests that are safe to repeat on the live system. Run after every deploy:\nnpx newman run tests/smoke.postman_collection.json --env-var baseUrl=https://api.<domain> --env-var apiKey=<key>",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "stdRoomTypeId",
+      "value": "10000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "item": [
+    {
+      "name": "GET /rooms",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('body is an array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/rooms",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "rooms"
+          ]
+        }
+      }
+    },
+    {
+      "name": "GET /guests?limit=1",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/guests?limit=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "guests"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "GET /tasks?status=PENDING",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/tasks?status=PENDING",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "tasks"
+          ],
+          "query": [
+            {
+              "key": "status",
+              "value": "PENDING"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "GET /reservations/availability",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);",
+              "pm.variables.set('checkIn', day(30));",
+              "pm.variables.set('checkOut', day(31));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/reservations/availability?roomTypeId={{stdRoomTypeId}}&checkIn={{checkIn}}&checkOut={{checkOut}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "reservations",
+            "availability"
+          ],
+          "query": [
+            {
+              "key": "roomTypeId",
+              "value": "{{stdRoomTypeId}}"
+            },
+            {
+              "key": "checkIn",
+              "value": "{{checkIn}}"
+            },
+            {
+              "key": "checkOut",
+              "value": "{{checkOut}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "POST /reservations without X-Api-Key -> 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));",
+              "pm.test('Caddy rejects it', () => pm.expect(pm.response.json().message).to.match(/X-Api-Key/));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/reservations",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"guestId\": \"30000000-0000-4000-8000-000000000001\", \"roomId\": \"20000000-0000-4000-8000-000000000101\", \"checkIn\": \"2030-01-01\", \"checkOut\": \"2030-01-02\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

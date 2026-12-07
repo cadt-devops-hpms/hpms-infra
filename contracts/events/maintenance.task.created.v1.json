@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "maintenance.task.created.v1",
+  "title": "maintenance.task.created",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "correlationId",
+    "occurredAt",
+    "producer",
+    "version",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "maintenance.task.created"
+    },
+    "correlationId": {
+      "type": "string"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "producer": {
+      "const": "cleaning-service"
+    },
+    "version": {
+      "const": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "taskId",
+        "roomId",
+        "blocksOccupancy"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "roomId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "blocksOccupancy": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,91 @@
+# Guide §10.3: record the released SHA in deploy/versions.env, deploy to the VM, smoke-test it.
+# Rollback = revert the "deploy: ..." commit and run this workflow (service: all), or run it with
+# one service and an older SHA.
+name: deploy
+
+on:
+  repository_dispatch:
+    types: [service-released]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: guest-service | room-service | reservation-service | cleaning-service | all
+        default: all
+      sha:
+        description: image tag (empty = keep versions.env)
+        default: ''
+  push:
+    branches: [main]
+    paths: ['docker-compose*.yml', 'Caddyfile', 'infra/**']
+
+# Two services released together queue up instead of deploying over each other.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SVC: ${{ github.event.client_payload.service || inputs.service || 'all' }}
+      SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # client_payload comes from another repo: validate it before any shell uses it.
+      - name: Validate input
+        run: |
+          case "$SVC" in guest-service|room-service|reservation-service|cleaning-service|all) ;; *) echo "bad service"; exit 1;; esac
+          [[ -z "$SHA" || "$SHA" =~ ^[0-9a-f]{7,40}$ ]] || { echo "bad sha"; exit 1; }
+
+      # A push made with GITHUB_TOKEN doesn't trigger another workflow, so this can't loop.
+      - name: Record the new tag
+        if: env.SHA != '' && env.SVC != 'all'
+        run: |
+          KEY="$(echo "$SVC" | tr 'a-z-' 'A-Z_')_TAG"
+          sed -i "s/^${KEY}=.*/${KEY}=${SHA}/" deploy/versions.env
+          git config user.name hpms-deploy-bot
+          git config user.email deploy-bot@users.noreply.github.com
+          git commit -am "deploy: $SVC @ ${SHA::7}" || echo "no change"
+          git pull --rebase origin main
+          git push
+
+      - name: Copy compose files to the VM
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          source: 'docker-compose.yml,docker-compose.observability.yml,Caddyfile,deploy/versions.env,infra,scripts'
+          target: /opt/hpms
+
+      - name: Deploy
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: SVC
+          script: |
+            set -e
+            cd /opt/hpms
+            DC="docker compose --env-file .env --env-file deploy/versions.env -f docker-compose.yml -f docker-compose.observability.yml"
+            if [ "$SVC" = "all" ]; then
+              $DC pull && $DC up -d --remove-orphans
+            else
+              $DC pull "$SVC" && $DC up -d "$SVC"
+            fi
+            docker image prune -f
+
+      - name: Smoke test the live API
+        env:
+          API_HOST: ${{ vars.API_HOST }}
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          sleep 20
+          npx --yes newman run tests/smoke.postman_collection.json \
+            --env-var "baseUrl=https://$API_HOST" \
+            --env-var "apiKey=$API_KEY"

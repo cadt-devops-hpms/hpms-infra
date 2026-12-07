@@ -1,0 +1,50 @@
+# Checks every config file on each pull request, so a typo fails here and not on the VM.
+# Make this the required check when protecting main.
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compose files
+        run: |
+          cp .env.example .env
+          for f in "-f docker-compose.yml" \
+                   "-f docker-compose.yml -f docker-compose.observability.yml" \
+                   "-f docker-compose.yml -f docker-compose.dev.yml"; do
+            docker compose --env-file .env --env-file deploy/versions.env $f config -q
+          done
+
+      - name: Caddyfile
+        run: |
+          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e API_HOST=api.example.com -e GRAFANA_HOST=grafana.example.com \
+            -e API_KEY=x -e ACME_EMAIL=team@example.com \
+            caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Prometheus config
+        run: |
+          docker run --rm -v "$PWD/infra/prometheus:/cfg:ro" --entrypoint promtool \
+            prom/prometheus:latest check config /cfg/prometheus.yml
+
+      - name: Alloy config
+        run: |
+          docker run --rm -v "$PWD/infra/alloy:/cfg:ro" grafana/alloy:latest fmt /cfg/config.alloy > /dev/null
+
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh infra/postgres/init-databases.sh
+
+      - name: Event JSON Schemas, dashboard, Postman collection
+        run: |
+          npx --yes -p ajv-cli@5 -p ajv-formats@3 ajv compile --spec=draft2020 -c ajv-formats -s 'contracts/events/*.json'
+          jq empty infra/grafana/dashboards/*.json tests/*.json

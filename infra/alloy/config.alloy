@@ -1,0 +1,41 @@
+// Guide §12.2: every container's stdout (JSON) -> Loki.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  // container = the compose service name: caddy, guest-service, room-service, ...
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.json.receiver]
+}
+
+// Only service and level become labels. correlationId stays in the line:
+// a label per request id would create millions of streams.
+loki.process "json" {
+  stage.json {
+    expressions = { service = "service", level = "level" }
+  }
+
+  stage.labels {
+    values = { service = "", level = "" }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

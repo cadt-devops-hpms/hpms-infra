@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "reservation.checked_out.v1",
+  "title": "reservation.checked_out",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "correlationId",
+    "occurredAt",
+    "producer",
+    "version",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "reservation.checked_out"
+    },
+    "correlationId": {
+      "type": "string"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "producer": {
+      "const": "reservation-service"
+    },
+    "version": {
+      "const": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "reservationId",
+        "roomId",
+        "roomNumber",
+        "guestId",
+        "nightsCount",
+        "totalAmount",
+        "checkedOutAt"
+      ],
+      "properties": {
+        "reservationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "roomId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "roomNumber": {
+          "type": "string",
+          "minLength": 1
+        },
+        "guestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "nightsCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "totalAmount": {
+          "type": "number",
+          "minimum": 0
+        },
+        "checkedOutAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

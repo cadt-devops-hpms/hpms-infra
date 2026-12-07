@@ -1,0 +1,37 @@
+# Guide §9.3: the same stack on a laptop, built from the sibling repos, with ports opened.
+#   ./scripts/clone-all.sh
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# Add `-f docker-compose.observability.yml` for Grafana (localhost:3030), Loki and Prometheus.
+# A repo checked out under another folder name: set e.g. GUEST_SERVICE_SRC=../guest-service in .env.
+services:
+  caddy:
+    ports:
+      - '8080:8080'
+
+  rabbitmq:
+    ports:
+      - '127.0.0.1:5672:5672' # lets `npm run start:dev` on the laptop join the same broker
+
+  guest-service:
+    build: ${GUEST_SERVICE_SRC:-../hpms-guest-service}
+    image: hpms-guest-service:dev
+    ports:
+      - '3001:3001'
+
+  room-service:
+    build: ${ROOM_SERVICE_SRC:-../hpms-room-service}
+    image: hpms-room-service:dev
+    ports:
+      - '3002:3002'
+
+  reservation-service:
+    build: ${RESERVATION_SERVICE_SRC:-../hpms-reservation-service}
+    image: hpms-reservation-service:dev
+    ports:
+      - '3003:3003'
+
+  cleaning-service:
+    build: ${CLEANING_SERVICE_SRC:-../hpms-cleaning-service}
+    image: hpms-cleaning-service:dev
+    ports:
+      - '3004:3004'
