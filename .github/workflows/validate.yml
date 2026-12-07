@@ -21,7 +21,8 @@ jobs:
           cp .env.example .env
           for f in "-f docker-compose.yml" \
                    "-f docker-compose.yml -f docker-compose.observability.yml" \
-                   "-f docker-compose.yml -f docker-compose.dev.yml"; do
+                   "-f docker-compose.yml -f docker-compose.dev.yml" \
+                   "-f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.codespaces.yml"; do
             docker compose --env-file .env --env-file deploy/versions.env $f config -q
           done
 

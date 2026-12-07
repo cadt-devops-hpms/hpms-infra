@@ -1,0 +1,5 @@
+# GitHub Codespaces only (scripts/codespace-up.sh). Docker runs inside the codespace,
+# where the host's /dev/kmsg may not exist; cAdvisor still reports CPU and memory without it.
+services:
+  cadvisor:
+    devices: !reset []

@@ -52,6 +52,20 @@ curl -s localhost:3002/health                # straight to a service
 - **Run only some services:** name them, e.g. `$DC up -d --wait caddy postgres rabbitmq guest-service`.
 - **Port conflict:** Postgres uses `127.0.0.1:5432`. Stop any other local Postgres on that port first.
 
+## Run it in GitHub Codespaces (free, no VM)
+
+**Code → Codespaces → Create codespace on main.** On start, `scripts/codespace-up.sh` creates a
+`.env` with random secrets, pulls the images pinned in `deploy/versions.env` from Docker Hub,
+starts everything and seeds the demo data once.
+
+- **API:** the PORTS tab, port 80 → `https://<codespace>-80.app.github.dev/rooms`. Set its
+  Visibility to Public to share it.
+- **Grafana:** port 3030, user `admin`, password `GRAFANA_ADMIN_PASSWORD` in `.env`.
+- **API key for writes:** `grep ^API_KEY= .env`.
+- **New releases:** `git pull && ./scripts/codespace-up.sh` (pulls the tags CI recorded).
+- The codespace stops when idle and restarts the stack on its next start. It counts against the
+  account's free Codespaces hours.
+
 ## The VM (guide §11)
 
 1. Do the one-time setup (§11.2): install Docker, create the `deploy` user, set up `ufw` (SSH, 80

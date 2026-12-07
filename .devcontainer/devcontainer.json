@@ -1,0 +1,18 @@
+{
+  // GitHub Codespaces: runs the whole HPMS stack from the Docker Hub images pinned in
+  // deploy/versions.env (no build). Code -> Codespaces -> Create codespace on main.
+  "name": "HPMS stack (Docker Hub images)",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  // The stack needs ~2 GB; 8 GB leaves room for image pulls.
+  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "forwardPorts": [80, 3030],
+  "portsAttributes": {
+    "80": { "label": "HPMS API (Caddy)", "onAutoForward": "notify" },
+    "3030": { "label": "Grafana", "onAutoForward": "silent" }
+  },
+  // Every start: create .env on first run, pull the pinned images, start, seed once.
+  "postStartCommand": "bash scripts/codespace-up.sh"
+}
