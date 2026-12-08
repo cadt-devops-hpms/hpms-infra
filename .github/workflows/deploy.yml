@@ -53,7 +53,23 @@ jobs:
           git pull --rebase origin main
           git push
 
+      # Secrets can't be used in `if:`, so expose "is a VM configured?" as a step output.
+      # Without one (e.g. running in Codespaces) the job ends after recording the tag.
+      - name: Check for a VM
+        id: vm
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -n "$DEPLOY_HOST" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=No VM configured::Tag recorded in deploy/versions.env; SSH deploy skipped. Add DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY to deploy to a VM."
+            echo "No VM configured: tag recorded in \`deploy/versions.env\`, SSH deploy skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Copy compose files to the VM
+        if: steps.vm.outputs.configured == 'true'
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -63,6 +79,7 @@ jobs:
           target: /opt/hpms
 
       - name: Deploy
+        if: steps.vm.outputs.configured == 'true'
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -81,6 +98,7 @@ jobs:
             docker image prune -f
 
       - name: Smoke test the live API
+        if: steps.vm.outputs.configured == 'true'
         env:
           API_HOST: ${{ vars.API_HOST }}
           API_KEY: ${{ secrets.API_KEY }}
