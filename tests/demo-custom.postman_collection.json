@@ -1,0 +1,1089 @@
+{
+  "info": {
+    "_postman_id": "461a0bac-17fd-59c3-9942-93ee755d83a9",
+    "name": "HPMS live demo (your input)",
+    "description": "Type your own values in the Variables tab: guestName, guestEmail, guestPhone, roomNumber (101 or 102), checkIn and checkOut (YYYY-MM-DD; leave both empty for a random free night) and staffName. Then send 00 to 18 in order. Variables starting with _ and the ids are filled in automatically.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-Api-Key"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}"
+      },
+      {
+        "key": "in",
+        "value": "header"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after every request: a 401 anywhere except request 01 means the API key is wrong.",
+          "if (pm.response.code === 401 && !pm.info.requestName.startsWith(\"01\")) {",
+          "  pm.test(\"API key accepted\", () => {",
+          "    throw new Error(\"401: apiKey is wrong. In the codespace run: grep ^API_KEY= .env  and paste only the 32 characters after '=' into the apiKey variable, then Ctrl+S.\");",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Is the API reachable?",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Your inputs (collection Variables tab). Empty dates = a random free night in the future.",
+              "const iso = (x) => x.toISOString().slice(0, 10);",
+              "let ci = (pm.variables.get(\"checkIn\") || \"\").trim(), co = (pm.variables.get(\"checkOut\") || \"\").trim();",
+              "if (!ci || !co) {",
+              "  const d = new Date(); d.setUTCDate(d.getUTCDate() + 30 + Math.floor(Math.random() * 600));",
+              "  const e = new Date(d); e.setUTCDate(e.getUTCDate() + 1);",
+              "  ci = iso(d); co = iso(e);",
+              "}",
+              "pm.collectionVariables.set(\"_checkIn\", ci);",
+              "pm.collectionVariables.set(\"_checkOut\", co);",
+              "pm.collectionVariables.set(\"_idemKey\", \"demo-\" + Date.now());",
+              "if (!(pm.variables.get(\"staffName\") || \"\").trim()) pm.collectionVariables.set(\"staffName\", \"Dara\");",
+              "console.log(`Guest: ${pm.variables.get(\"guestName\")} <${pm.variables.get(\"guestEmail\")}>, room ${pm.variables.get(\"roomNumber\")}, ${ci} → ${co}`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.text();",
+              "pm.test(\"API answers with JSON\", () => {",
+              "  if (pm.response.code === 404) throw new Error(\"404: check roomUrl (Render: https://hpms-room-service.onrender.com, no trailing /), or the codespace is stopped (github.com/codespaces).\");",
+              "  if (body.trim().startsWith(\"<\")) throw new Error(\"Got a GitHub sign-in page: port 80 is private. Make it public again.\");",
+              "  pm.expect(pm.response.json()).to.be.an(\"array\");",
+              "});",
+              "const v = (k) => String(pm.variables.get(k) || \"\").trim();",
+              "// Never put the key itself in a message: test results are shown on screen.",
+              "pm.test(\"apiKey is set (32 characters, no API_KEY= prefix)\", () =>",
+              "  pm.expect(/^[0-9a-f]{32}$/.test(v(\"apiKey\")), \"copy only the 32 characters: after API_KEY= in the codespace .env, or Render's API_KEY\").to.eql(true));",
+              "pm.test(\"guestUrl, roomUrl, reservationUrl, cleaningUrl are http(s) addresses without a trailing /\", () => {\n  for (const k of [\"guestUrl\", \"roomUrl\", \"reservationUrl\", \"cleaningUrl\"]) pm.expect(pm.variables.replaceIn(`{{${k}}}`).trim(), k).to.match(/^https?:\\/\\/[^\\s]+[^/\\s]$/);\n});",
+              "pm.test(\"guestEmail looks like an email\", () => pm.expect(v(\"guestEmail\"), \"e.g. name@gmail.com\").to.match(/^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/i));",
+              "pm.test(\"guestName is 2-100 characters\", () => pm.expect(v(\"guestName\").length).to.be.within(2, 100));",
+              "pm.test(\"roomNumber is 101 or 102\", () => pm.expect(v(\"roomNumber\")).to.be.oneOf([\"101\", \"102\"]));",
+              "pm.test(\"dates: both empty, or checkIn before checkOut (YYYY-MM-DD)\", () => {",
+              "  const ci = v(\"checkIn\"), co = v(\"checkOut\");",
+              "  if (!ci && !co) return;",
+              "  pm.expect(ci).to.match(/^\\d{4}-\\d{2}-\\d{2}$/); pm.expect(co).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+              "  pm.expect(ci < co, \"checkIn must be before checkOut\").to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms"
+          ]
+        },
+        "description": "Run this first. It also reads your inputs from the Variables tab."
+      }
+    },
+    {
+      "name": "01 · Write without API key → 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{guestUrl}}/guests",
+          "host": [
+            "{{guestUrl}}"
+          ],
+          "path": [
+            "guests"
+          ]
+        },
+        "description": "The gateway rejects every write that has no valid X-Api-Key.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"{{guestName}}\",\n  \"email\": \"{{guestEmail}}\",\n  \"phone\": \"{{guestPhone}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "02 · Register the guest (your input)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"201 Created (or 409: email already registered, step 03 reuses that guest)\", () =>",
+              "  pm.expect(pm.response.code).to.be.oneOf([201, 409]));",
+              "if (pm.response.code === 400) console.log(\"Check guestName (2-100 chars), guestEmail and guestPhone (7-20 digits, may start with +).\");"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{guestUrl}}/guests",
+          "host": [
+            "{{guestUrl}}"
+          ],
+          "path": [
+            "guests"
+          ]
+        },
+        "description": "Registers guestName / guestEmail / guestPhone. If that email already exists, step 03 finds the existing guest.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"{{guestName}}\",\n  \"email\": \"{{guestEmail}}\",\n  \"phone\": \"{{guestPhone}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "03 · Find the guest by email",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const want = String(pm.variables.get(\"guestEmail\")).trim().toLowerCase();",
+              "const g = (pm.response.json().data || []).find((x) => x.email.toLowerCase() === want);",
+              "pm.test(\"guest found\", () => pm.expect(g, \"no guest with that email: check guestEmail and send 02 first\").to.be.an(\"object\"));",
+              "if (!g) return;",
+              "pm.collectionVariables.set(\"guestId\", g.id);",
+              "pm.collectionVariables.set(\"pointsBefore\", g.loyaltyPointsBalance);",
+              "console.log(`${g.fullName}: ${g.loyaltyPointsBalance} points, tier ${g.tier}`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{guestUrl}}/guests?search={{guestEmail}}",
+          "host": [
+            "{{guestUrl}}"
+          ],
+          "path": [
+            "guests"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "{{guestEmail}}"
+            }
+          ]
+        },
+        "description": "Saves the guest's id and current points."
+      }
+    },
+    {
+      "name": "04 · Pick room {{roomNumber}}",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const n = String(pm.variables.get(\"roomNumber\")).trim();",
+              "const r = (pm.response.json() || []).find((x) => x.roomNumber === n);",
+              "pm.test(`room ${n} exists`, () => pm.expect(r, `no room ${n}: roomNumber must be 101 or 102`).to.be.an(\"object\"));",
+              "if (!r) return;",
+              "pm.collectionVariables.set(\"roomId\", r.id);",
+              "pm.collectionVariables.set(\"roomTypeId\", r.roomTypeId);",
+              "pm.test(`room ${n} is AVAILABLE_CLEAN (if not: choose the other room, or run scripts/seed-and-reset.sh)`, () =>",
+              "  pm.expect(r.status).to.eql(\"AVAILABLE_CLEAN\"));",
+              "console.log(`Room ${n}: ${r.roomType.name}, $${r.roomType.baseRatePerNight} a night, ${r.status}`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms"
+          ]
+        },
+        "description": "Finds the room number you chose and saves its id and type."
+      }
+    },
+    {
+      "name": "05 · Is it free on your dates?",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"roomTypeId\", \"_checkIn\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const free = pm.response.json().some((x) => x.id === pm.collectionVariables.get(\"roomId\"));",
+              "pm.test(\"room is free on these dates (if not: change checkIn/checkOut)\", () => pm.expect(free).to.eql(true));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations/availability?roomTypeId={{roomTypeId}}&checkIn={{_checkIn}}&checkOut={{_checkOut}}",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations",
+            "availability"
+          ],
+          "query": [
+            {
+              "key": "roomTypeId",
+              "value": "{{roomTypeId}}"
+            },
+            {
+              "key": "checkIn",
+              "value": "{{_checkIn}}"
+            },
+            {
+              "key": "checkOut",
+              "value": "{{_checkOut}}"
+            }
+          ]
+        },
+        "description": "Reservation asks room-service for rooms of this type, then checks its own allocations."
+      }
+    },
+    {
+      "name": "06 · Book it → 201",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"guestId\", \"roomId\", \"_idemKey\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "const r = pm.response.json();",
+              "pm.test(\"CONFIRMED\", () => pm.expect(r.status).to.eql(\"CONFIRMED\"));",
+              "pm.collectionVariables.set(\"reservationId\", r.id);",
+              "pm.collectionVariables.set(\"totalAmount\", r.totalAmount);",
+              "console.log(`Booking ${r.reservationCode}: room ${r.roomNumber}, ${r.checkInDate.slice(0, 10)} → ${r.checkOutDate.slice(0, 10)}, $${r.ratePerNight} a night, total $${r.totalAmount}`);",
+              "} else if (pm.response.code === 409) {",
+              "  console.log(\"409: room already booked on these dates. Change checkIn/checkOut (or leave both empty) and start again at 00.\");",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{_idemKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "Checks the guest with guest-service and the rate with room-service, then stores the booking.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{_checkIn}}\",\n  \"checkOut\": \"{{_checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "07 · Same request again → same booking (200)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"guestId\", \"roomId\", \"_idemKey\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 OK (replayed, not created)\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Idempotent-Replayed header\", () => pm.expect(pm.response.headers.get(\"Idempotent-Replayed\")).to.eql(\"true\"));",
+              "pm.test(\"same reservation id\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"reservationId\")));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{_idemKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "Same Idempotency-Key: the original reservation comes back, no second booking.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{_checkIn}}\",\n  \"checkOut\": \"{{_checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "08 · Another booking, same room and dates → 409",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"guestId\", \"roomId\", \"reservationId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"409 Conflict: no double booking\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{_idemKey}}-other"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "New Idempotency-Key = a real second booking. The database refuses the overlap.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{_checkIn}}\",\n  \"checkOut\": \"{{_checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "09 · Check in",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"reservationId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"CHECKED_IN\", () => pm.expect(pm.response.json().status).to.eql(\"CHECKED_IN\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations/{{reservationId}}/check-in",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations",
+            "{{reservationId}}",
+            "check-in"
+          ]
+        },
+        "description": "Publishes reservation.checked_in."
+      }
+    },
+    {
+      "name": "10 · Room → OCCUPIED (by event)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"roomId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);",
+              "// events are asynchronous: give the consumer a moment",
+              "setTimeout(() => {}, 1500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(`room ${pm.variables.get(\"roomNumber\")} is OCCUPIED`, () => pm.expect(pm.response.json().status).to.eql(\"OCCUPIED\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "room-service reacted to the event."
+      }
+    },
+    {
+      "name": "11 · Check out",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"reservationId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"CHECKED_OUT\", () => pm.expect(pm.response.json().status).to.eql(\"CHECKED_OUT\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations/{{reservationId}}/check-out",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations",
+            "{{reservationId}}",
+            "check-out"
+          ]
+        },
+        "description": "Publishes reservation.checked_out: three services react."
+      }
+    },
+    {
+      "name": "12 · Room → DIRTY",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"roomId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);",
+              "// events are asynchronous: give the consumer a moment",
+              "setTimeout(() => {}, 1500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(`room ${pm.variables.get(\"roomNumber\")} is DIRTY`, () => pm.expect(pm.response.json().status).to.eql(\"DIRTY\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "room-service."
+      }
+    },
+    {
+      "name": "13 · New cleaning task (HIGH)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"roomId\", \"reservationId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const t = (pm.response.json() || []).find((x) => x.reservationId === pm.collectionVariables.get(\"reservationId\"));",
+              "pm.test(\"checkout-cleaning task created\", () => pm.expect(t, \"no task yet: send this request again in a second\").to.be.an(\"object\"));",
+              "if (!t) return;",
+              "pm.test(\"CHECKOUT_CLEANING, HIGH\", () => { pm.expect(t.type).to.eql(\"CHECKOUT_CLEANING\"); pm.expect(t.priority).to.eql(\"HIGH\"); });",
+              "pm.collectionVariables.set(\"taskId\", t.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks?roomId={{roomId}}&status=PENDING",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks"
+          ],
+          "query": [
+            {
+              "key": "roomId",
+              "value": "{{roomId}}"
+            },
+            {
+              "key": "status",
+              "value": "PENDING"
+            }
+          ]
+        },
+        "description": "cleaning-service."
+      }
+    },
+    {
+      "name": "14 · Guest earned loyalty points",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"guestId\", \"totalAmount\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const g = pm.response.json();",
+              "const earned = g.loyaltyPointsBalance - Number(pm.collectionVariables.get(\"pointsBefore\"));",
+              "const want = Math.floor(Number(pm.collectionVariables.get(\"totalAmount\")));",
+              "pm.test(`earned ${want} points`, () => pm.expect(earned).to.eql(want));",
+              "console.log(`${g.fullName}: +${earned} points, now ${g.loyaltyPointsBalance} (${g.tier})`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{guestUrl}}/guests/{{guestId}}",
+          "host": [
+            "{{guestUrl}}"
+          ],
+          "path": [
+            "guests",
+            "{{guestId}}"
+          ]
+        },
+        "description": "guest-service: 1 point per USD."
+      }
+    },
+    {
+      "name": "15 · Assign the task to {{staffName}}",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"taskId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks/{{taskId}}/assign",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks",
+            "{{taskId}}",
+            "assign"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assignedStaffName\": \"{{staffName}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "16 · Start cleaning",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"taskId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"IN_PROGRESS\", () => pm.expect(pm.response.json().status).to.eql(\"IN_PROGRESS\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks/{{taskId}}/start",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks",
+            "{{taskId}}",
+            "start"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "17 · Finish cleaning",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"taskId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"COMPLETED\", () => pm.expect(pm.response.json().status).to.eql(\"COMPLETED\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks/{{taskId}}/complete",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks",
+            "{{taskId}}",
+            "complete"
+          ]
+        },
+        "description": "Publishes cleaning.task.completed.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"completedBy\": \"{{staffName}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "18 · Room → AVAILABLE_CLEAN",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Stop early with a clear message if an earlier step was skipped.",
+              "const missing = [\"roomId\",].filter((k) => !String(pm.collectionVariables.get(k) || \"\").trim());",
+              "if (missing.length) throw new Error(`${missing.join(\", \")} is empty: send the earlier requests first, in order (start at 00).`);",
+              "// events are asynchronous: give the consumer a moment",
+              "setTimeout(() => {}, 1500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(`room ${pm.variables.get(\"roomNumber\")} is AVAILABLE_CLEAN`, () => pm.expect(pm.response.json().status).to.eql(\"AVAILABLE_CLEAN\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "The room can be sold again."
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://<codespace-name>-80.app.github.dev"
+    },
+    {
+      "key": "guestUrl",
+      "value": "{{baseUrl}}",
+      "description": "guest-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-guest-service.onrender.com"
+    },
+    {
+      "key": "roomUrl",
+      "value": "{{baseUrl}}",
+      "description": "room-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-room-service.onrender.com"
+    },
+    {
+      "key": "reservationUrl",
+      "value": "{{baseUrl}}",
+      "description": "reservation-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-reservation-service.onrender.com"
+    },
+    {
+      "key": "cleaningUrl",
+      "value": "{{baseUrl}}",
+      "description": "cleaning-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-cleaning-service.onrender.com"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "guestName",
+      "value": "Son Nevaly"
+    },
+    {
+      "key": "guestEmail",
+      "value": "nevaly.demo@example.com"
+    },
+    {
+      "key": "guestPhone",
+      "value": "+855 12 345 678"
+    },
+    {
+      "key": "roomNumber",
+      "value": "101"
+    },
+    {
+      "key": "checkIn",
+      "value": ""
+    },
+    {
+      "key": "checkOut",
+      "value": ""
+    },
+    {
+      "key": "staffName",
+      "value": "Dara"
+    },
+    {
+      "key": "_checkIn",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "_checkOut",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "_idemKey",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "guestId",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "pointsBefore",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "roomId",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "roomTypeId",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "reservationId",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "taskId",
+      "value": "",
+      "description": "filled in automatically"
+    },
+    {
+      "key": "totalAmount",
+      "value": "",
+      "description": "filled in automatically"
+    }
+  ]
+}

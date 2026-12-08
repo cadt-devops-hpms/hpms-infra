@@ -1,7 +1,7 @@
 # hpms-infra
 
 Runs HPMS: the 4 service images, PostgreSQL, RabbitMQ, the Caddy gateway and the observability
-stack. It also deploys to the VM and owns the event contracts (guide §9–§14).
+stack. It also deploys to Render (the cloud deployment) and owns the event contracts (guide §9–§14).
 
 ```
 Internet ── Caddy :443 (TLS, X-Request-ID, X-Api-Key on writes)
@@ -16,7 +16,7 @@ Internet ── Caddy :443 (TLS, X-Request-ID, X-Api-Key on writes)
 
 | Path | What |
 |---|---|
-| `docker-compose.yml` | The VM stack, from Docker Hub images. Only Caddy publishes public ports. |
+| `docker-compose.yml` | The full stack from Docker Hub images (laptop, Codespaces). Only Caddy publishes public ports. |
 | `docker-compose.dev.yml` | Laptop override: builds the sibling repos and opens 3001–3004, 8080 and 5672. |
 | `docker-compose.observability.yml` | Prometheus, cAdvisor, Loki, Alloy, Grafana. |
 | `Caddyfile` | Routing, request IDs, API key on `POST/PUT/PATCH/DELETE`. The key is removed from access logs. |
@@ -24,9 +24,11 @@ Internet ── Caddy :443 (TLS, X-Request-ID, X-Api-Key on writes)
 | `infra/{rabbitmq,prometheus,loki,alloy,grafana}` | Config. Grafana provisions both datasources and the **HPMS Overview** dashboard. |
 | `contracts/` | `contracts.ts` (copy into each service) and one JSON Schema per routing key. |
 | `deploy/versions.env` | The image tag per service. Its git history is the deploy history. |
-| `scripts/` | `clone-all.sh`, `seed-and-reset.sh`, `concurrency-demo.sh` |
+| `scripts/` | `clone-all.sh`, `seed-and-reset.sh` (`--render` for Neon), `concurrency-demo.sh`, `neon-setup.sh` |
 | `tests/smoke.postman_collection.json` | 5 smoke requests that are safe to repeat; run after every deploy. |
-| `.github/workflows/deploy.yml` | Records the SHA, deploys over SSH, then runs the smoke tests (§10.3). |
+| `render.yaml` | Render Blueprint: the 4 services in the cloud, with Neon, CloudAMQP and Grafana Cloud. See [RENDER.md](RENDER.md). |
+| `infra/grafana/cloud/` | The same dashboard for Grafana Cloud (Render deployment). |
+| `.github/workflows/deploy.yml` | Records the SHA, deploys it to Render through deploy hooks, then runs the smoke tests (§10.3). |
 | `.github/workflows/validate.yml` | PR check for compose, Caddyfile, Prometheus, Alloy, shellcheck, schemas and JSON. |
 
 ## Run it on a laptop
@@ -66,28 +68,12 @@ starts everything and seeds the demo data once.
 - The codespace stops when idle and restarts the stack on its next start. It counts against the
   account's free Codespaces hours.
 
-## The VM (guide §11)
+## The cloud: Render
 
-1. Do the one-time setup (§11.2): install Docker, create the `deploy` user, set up `ufw` (SSH, 80
-   and 443 only) and add 2 GB of swap.
-2. Create `/opt/hpms/.env` from `.env.example` with real values and `chmod 600` it.
-3. Add the secrets and variables:
-
-   | Where | Name |
-   |---|---|
-   | org secrets | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `INFRA_DISPATCH_TOKEN` |
-   | org variable | `DOCKERHUB_NAMESPACE` |
-   | this repo, secrets | `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `API_KEY` |
-   | this repo, variable | `API_HOST` |
-
-4. Actions → **deploy** → Run workflow → `service: all`.
-5. Check that `curl -s https://api.<domain>/rooms` returns JSON and `docker compose ps` shows everything healthy.
-
-Private UIs go through an SSH tunnel:
-
-```bash
-ssh -N -L 15672:127.0.0.1:15672 -L 9090:127.0.0.1:9090 -L 3030:127.0.0.1:3030 deploy@<vm-ip>
-```
+The four services run as free Render web services built from the same Docker Hub images, with
+Neon for PostgreSQL, CloudAMQP for RabbitMQ and Grafana Cloud for logs and metrics. Without a
+gateway in front, each service checks `X-Api-Key` on writes itself. One-time setup, the GitHub
+secrets for deploys, and demo-day steps: [RENDER.md](RENDER.md).
 
 ## Deploy and rollback
 
@@ -96,15 +82,18 @@ A service merges to `main`. Its CI then:
 1. pushes `<hub>/hpms-<svc>:<sha>`;
 2. sends `service-released` with `{service, sha}` to this repo;
 3. `deploy.yml` validates both values, commits `deploy: <svc> @ <sha7>` to `deploy/versions.env`,
-   copies the files to `/opt/hpms`, and pulls and restarts that one service;
-4. it runs the smoke collection against `https://$API_HOST`.
-
-A push to `main` that changes the compose files, the `Caddyfile` or `infra/**` redeploys everything.
+   and calls that service's Render deploy hook with exactly that image tag;
+4. with `RENDER_API_KEY` set, it waits until the deploy is live, then runs the smoke collection
+   against the four service URLs.
 
 **Rollback:** revert the `deploy:` commit, then run the workflow with `service: all`. Or run it for
 one service with an older SHA.
 
 ## Demo (guide §14)
+
+Step-by-step presentation script, including the GitHub Codespaces backup: [DEMO.md](DEMO.md).
+
+Cloud deployment on Render (Neon, CloudAMQP, Grafana Cloud), setup and demo day: [RENDER.md](RENDER.md).
 
 ```bash
 ./scripts/seed-and-reset.sh   # rooms 101 + 102 AVAILABLE_CLEAN, Sok Dara + Chan Sophea at 0 points, queues empty

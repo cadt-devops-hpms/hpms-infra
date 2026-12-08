@@ -1,0 +1,99 @@
+# Render Blueprint: the cloud deployment of HPMS (Render dashboard > New > Blueprint > this repo).
+#
+# Same Docker Hub images as Docker Compose, different surroundings:
+#   PostgreSQL  -> Neon (one role + database per service: scripts/neon-setup.sh)
+#   RabbitMQ    -> CloudAMQP (free "Little Lemur" plan)
+#   Prometheus, Loki, Grafana -> Grafana Cloud (logs pushed by each service, metrics scraped)
+#   Caddy       -> none: each service has its own public URL and checks X-Api-Key itself.
+#
+# Free instances sleep after 15 min without traffic and take about a minute to wake up
+# (DEMO.md: wake them before presenting). CI deploys an exact image tag through each service's
+# deploy hook (.github/workflows/deploy.yml); ":latest" below is only for the first deploy.
+
+envVarGroups:
+  - name: hpms-shared
+    envVars:
+      - key: API_KEY # writes need X-Api-Key: 32 hex characters (openssl rand -hex 16)
+        sync: false
+      - key: RABBITMQ_URL # CloudAMQP: amqps://user:password@host/vhost
+        sync: false
+      - key: LOKI_URL # Grafana Cloud > Loki > URL, e.g. https://logs-prod-xxx.grafana.net
+        sync: false
+      - key: LOKI_USER # Grafana Cloud > Loki > User (a number)
+        sync: false
+      - key: LOKI_TOKEN # Grafana Cloud access policy token with logs:write
+        sync: false
+      - key: METRICS_TOKEN # Grafana Cloud scrape jobs send it as "Bearer <token>"
+        generateValue: true
+      - key: LOG_LEVEL
+        value: info
+
+services:
+  - type: web
+    name: hpms-guest-service
+    runtime: image
+    image:
+      url: docker.io/sonnevaly/hpms-guest-service:latest
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: SERVICE_NAME
+        value: guest-service
+      - key: DATABASE_URL # GUEST_DATABASE_URL from render-secrets.env
+        sync: false
+      - fromGroup: hpms-shared
+
+  - type: web
+    name: hpms-room-service
+    runtime: image
+    image:
+      url: docker.io/sonnevaly/hpms-room-service:latest
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: SERVICE_NAME
+        value: room-service
+      - key: DATABASE_URL # ROOM_DATABASE_URL from render-secrets.env
+        sync: false
+      - fromGroup: hpms-shared
+
+  - type: web
+    name: hpms-reservation-service
+    runtime: image
+    image:
+      url: docker.io/sonnevaly/hpms-reservation-service:latest
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: SERVICE_NAME
+        value: reservation-service
+      - key: DATABASE_URL # RESERVATION_DATABASE_URL from render-secrets.env
+        sync: false
+      # Free services can't receive private-network traffic, so these are the public URLs.
+      # If Render added a suffix to a service's name, use the URL its dashboard shows.
+      - key: GUEST_SERVICE_URL
+        value: https://hpms-guest-service.onrender.com
+      - key: ROOM_SERVICE_URL
+        value: https://hpms-room-service.onrender.com
+      # A sleeping guest or room service needs about a minute to answer the first call.
+      - key: REST_TIMEOUT_MS
+        value: 60000
+      - fromGroup: hpms-shared
+
+  - type: web
+    name: hpms-cleaning-service
+    runtime: image
+    image:
+      url: docker.io/sonnevaly/hpms-cleaning-service:latest
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: SERVICE_NAME
+        value: cleaning-service
+      - key: DATABASE_URL # CLEANING_DATABASE_URL from render-secrets.env
+        sync: false
+      - fromGroup: hpms-shared

@@ -2,3 +2,6 @@
 *.local
 node_modules/
 .seeded
+
+# Render/Neon secrets written by scripts/neon-setup.sh
+render-secrets.env

@@ -1,4 +1,4 @@
-# Guide §10.3: record the released SHA in deploy/versions.env, deploy to the VM, smoke-test it.
+# Guide §10.3: record the released SHA in deploy/versions.env, deploy it to Render, smoke-test it.
 # Rollback = revert the "deploy: ..." commit and run this workflow (service: all), or run it with
 # one service and an older SHA.
 name: deploy
@@ -14,9 +14,6 @@ on:
       sha:
         description: image tag (empty = keep versions.env)
         default: ''
-  push:
-    branches: [main]
-    paths: ['docker-compose*.yml', 'Caddyfile', 'infra/**']
 
 # Two services released together queue up instead of deploying over each other.
 concurrency:
@@ -53,57 +50,89 @@ jobs:
           git pull --rebase origin main
           git push
 
-      # Secrets can't be used in `if:`, so expose "is a VM configured?" as a step output.
-      # Without one (e.g. running in Codespaces) the job ends after recording the tag.
-      - name: Check for a VM
-        id: vm
+      # Secrets can't be used in `if:`, so expose "is Render configured?" as a step output.
+      # Without the deploy hooks (e.g. before the Render services exist) the job ends after
+      # recording the tag.
+      - name: Check for Render
+        id: render
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_GUEST }}
         run: |
-          if [ -n "$DEPLOY_HOST" ]; then
+          if [ -n "$HOOK" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=No VM configured::Tag recorded in deploy/versions.env; SSH deploy skipped. Add DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY to deploy to a VM."
-            echo "No VM configured: tag recorded in \`deploy/versions.env\`, SSH deploy skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Render not configured::Tag recorded in deploy/versions.env; deploy skipped. Add the RENDER_DEPLOY_HOOK_* secrets to deploy to Render."
+            echo "Render not configured: tag recorded in \`deploy/versions.env\`, deploy skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Copy compose files to the VM
-        if: steps.vm.outputs.configured == 'true'
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          source: 'docker-compose.yml,docker-compose.observability.yml,Caddyfile,deploy/versions.env,infra,scripts'
-          target: /opt/hpms
-
-      - name: Deploy
-        if: steps.vm.outputs.configured == 'true'
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          envs: SVC
-          script: |
-            set -e
-            cd /opt/hpms
-            DC="docker compose --env-file .env --env-file deploy/versions.env -f docker-compose.yml -f docker-compose.observability.yml"
-            if [ "$SVC" = "all" ]; then
-              $DC pull && $DC up -d --remove-orphans
-            else
-              $DC pull "$SVC" && $DC up -d "$SVC"
-            fi
-            docker image prune -f
-
-      - name: Smoke test the live API
-        if: steps.vm.outputs.configured == 'true'
+      # Each Render service has a deploy hook URL (Settings > Deploy Hook), kept as a secret.
+      # imgURL makes Render pull exactly the tag recorded in versions.env, so a revert of the
+      # "deploy: ..." commit followed by this workflow is a rollback.
+      - name: Deploy to Render
+        if: steps.render.outputs.configured == 'true'
         env:
-          API_HOST: ${{ vars.API_HOST }}
-          API_KEY: ${{ secrets.API_KEY }}
+          HOOK_GUEST: ${{ secrets.RENDER_DEPLOY_HOOK_GUEST }}
+          HOOK_ROOM: ${{ secrets.RENDER_DEPLOY_HOOK_ROOM }}
+          HOOK_RESERVATION: ${{ secrets.RENDER_DEPLOY_HOOK_RESERVATION }}
+          HOOK_CLEANING: ${{ secrets.RENDER_DEPLOY_HOOK_CLEANING }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
         run: |
-          sleep 20
+          set -euo pipefail
+          source deploy/versions.env
+          if [ "$SVC" = "all" ]; then targets="guest-service room-service reservation-service cleaning-service"; else targets="$SVC"; fi
+          : > deploys.txt
+          for svc in $targets; do
+            name="${svc%-service}"                                   # guest
+            hook_var="HOOK_${name^^}"                                # HOOK_GUEST
+            upper="${svc^^}"; tag_var="${upper//-/_}_TAG"            # GUEST_SERVICE_TAG
+            hook="${!hook_var}"; tag="${!tag_var}"
+            [ -n "$hook" ] || { echo "::error::secret RENDER_DEPLOY_HOOK_${name^^} is missing"; exit 1; }
+            image="docker.io/sonnevaly/hpms-$svc:$tag"
+            echo "Deploying $image"
+            response="$(curl -fsS -X POST "$hook&imgURL=$(jq -rn --arg v "$image" '$v|@uri')")"
+            # The hook URL is https://api.render.com/deploy/srv-...?key=...: keep only the service id.
+            service_id="$(echo "$hook" | sed -E 's#.*/deploy/(srv-[a-z0-9]+).*#\1#')"
+            deploy_id="$(echo "$response" | jq -r '.deploy.id // empty')"
+            echo "$svc $service_id $deploy_id" >> deploys.txt
+            echo "- $svc → \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          # With a Render API key, wait until every deploy is live (or failed). Without one,
+          # give Render a few minutes: the old instance keeps serving until the new one is healthy.
+          if [ -z "${RENDER_API_KEY:-}" ]; then
+            echo "::notice::No RENDER_API_KEY secret: not waiting for the deploys to finish, sleeping 4 minutes."
+            sleep 240; exit 0
+          fi
+          while read -r svc service_id deploy_id; do
+            [ -n "$deploy_id" ] || { echo "::warning::$svc: no deploy id returned"; continue; }
+            for _ in $(seq 1 60); do
+              status="$(curl -fsS -H "Authorization: Bearer $RENDER_API_KEY" \
+                "https://api.render.com/v1/services/$service_id/deploys/$deploy_id" | jq -r '.status')"
+              case "$status" in
+                live) echo "$svc: live"; break ;;
+                *failed|canceled|deactivated) echo "::error::$svc deploy $status"; exit 1 ;;
+                *) sleep 10 ;;
+              esac
+            done
+            [ "$status" = "live" ] || { echo "::error::$svc not live after 10 minutes ($status)"; exit 1; }
+          done < deploys.txt
+
+      # Free Render services sleep after 15 idle minutes; the first request wakes them (~1 min),
+      # hence the long timeout.
+      - name: Smoke test the live API
+        if: steps.render.outputs.configured == 'true'
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+          GUEST_URL: ${{ vars.GUEST_URL }}
+          ROOM_URL: ${{ vars.ROOM_URL }}
+          RESERVATION_URL: ${{ vars.RESERVATION_URL }}
+          CLEANING_URL: ${{ vars.CLEANING_URL }}
+        run: |
           npx --yes newman run tests/smoke.postman_collection.json \
-            --env-var "baseUrl=https://$API_HOST" \
+            --timeout-request 120000 \
+            --env-var "guestUrl=$GUEST_URL" \
+            --env-var "roomUrl=$ROOM_URL" \
+            --env-var "reservationUrl=$RESERVATION_URL" \
+            --env-var "cleaningUrl=$CLEANING_URL" \
             --env-var "apiKey=$API_KEY"

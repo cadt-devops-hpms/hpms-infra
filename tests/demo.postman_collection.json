@@ -1,0 +1,745 @@
+{
+  "info": {
+    "_postman_id": "1470ef33-e832-58db-81cd-feff391bdbbe",
+    "name": "HPMS live demo",
+    "description": "One guest stay through the gateway. Set the collection variables baseUrl and apiKey, then send the requests in order (or Run collection). See DEMO.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-Api-Key"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}"
+      },
+      {
+        "key": "in",
+        "value": "header"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "01 · Write without API key → 401",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// New run: fresh idempotency key and a random future night, so the demo can be repeated",
+              "// without resetting data.",
+              "const d = new Date(); d.setUTCDate(d.getUTCDate() + 30 + Math.floor(Math.random() * 600));",
+              "const iso = (x) => x.toISOString().slice(0, 10);",
+              "const out = new Date(d); out.setUTCDate(out.getUTCDate() + 1);",
+              "pm.collectionVariables.set(\"checkIn\", iso(d));",
+              "pm.collectionVariables.set(\"checkOut\", iso(out));",
+              "pm.collectionVariables.set(\"idemKey\", \"demo-\" + Date.now());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));",
+              "pm.test(\"rejected by the gateway\", () => pm.expect(pm.response.json().message).to.include(\"X-Api-Key\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idemKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "Caddy rejects every write that has no valid X-Api-Key, before it reaches a service.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{checkIn}}\",\n  \"checkOut\": \"{{checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "02 · Room 102 is clean",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"room 102 is AVAILABLE_CLEAN\", () => pm.expect(pm.response.json().status).to.eql(\"AVAILABLE_CLEAN\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "Starting state."
+      }
+    },
+    {
+      "name": "03 · Guest points before",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const g = pm.response.json();",
+              "pm.collectionVariables.set(\"pointsBefore\", g.loyaltyPointsBalance);",
+              "console.log(`${g.fullName}: ${g.loyaltyPointsBalance} points, tier ${g.tier}`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{guestUrl}}/guests/{{guestId}}",
+          "host": [
+            "{{guestUrl}}"
+          ],
+          "path": [
+            "guests",
+            "{{guestId}}"
+          ]
+        },
+        "description": "Remembers the balance so step 12 can show the change."
+      }
+    },
+    {
+      "name": "04 · Book room 102 → 201",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+              "const r = pm.response.json();",
+              "pm.test(\"CONFIRMED\", () => pm.expect(r.status).to.eql(\"CONFIRMED\"));",
+              "pm.collectionVariables.set(\"reservationId\", r.id);",
+              "pm.collectionVariables.set(\"totalAmount\", r.totalAmount);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idemKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "Reservation checks the guest with guest-service and the rate with room-service, then stores the booking.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{checkIn}}\",\n  \"checkOut\": \"{{checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "05 · Same request again → same booking (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 OK (replayed, not created)\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Idempotent-Replayed header\", () => pm.expect(pm.response.headers.get(\"Idempotent-Replayed\")).to.eql(\"true\"));",
+              "pm.test(\"same reservation id\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"reservationId\")));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idemKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "Same Idempotency-Key: the API returns the original reservation instead of creating a second one.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{checkIn}}\",\n  \"checkOut\": \"{{checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "06 · Another booking, same room and night → 409",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"409 Conflict: no double booking\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idemKey}}-other"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        },
+        "description": "A new Idempotency-Key, so this is a real second booking: the database exclusion constraint refuses it.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"guestId\": \"{{guestId}}\",\n  \"roomId\": \"{{roomId}}\",\n  \"checkIn\": \"{{checkIn}}\",\n  \"checkOut\": \"{{checkOut}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "07 · Check in",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"CHECKED_IN\", () => pm.expect(pm.response.json().status).to.eql(\"CHECKED_IN\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations/{{reservationId}}/check-in",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations",
+            "{{reservationId}}",
+            "check-in"
+          ]
+        },
+        "description": "Publishes reservation.checked_in to RabbitMQ."
+      }
+    },
+    {
+      "name": "08 · Room 102 → OCCUPIED (by event)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// events are asynchronous: give the consumer a moment",
+              "setTimeout(() => {}, 1500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"room 102 is OCCUPIED\", () => pm.expect(pm.response.json().status).to.eql(\"OCCUPIED\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "Nobody called room-service: it consumed reservation.checked_in."
+      }
+    },
+    {
+      "name": "09 · Check out",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"CHECKED_OUT\", () => pm.expect(pm.response.json().status).to.eql(\"CHECKED_OUT\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{reservationUrl}}/reservations/{{reservationId}}/check-out",
+          "host": [
+            "{{reservationUrl}}"
+          ],
+          "path": [
+            "reservations",
+            "{{reservationId}}",
+            "check-out"
+          ]
+        },
+        "description": "Publishes reservation.checked_out: room, cleaning and guest services all react."
+      }
+    },
+    {
+      "name": "10 · Room 102 → DIRTY",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// events are asynchronous: give the consumer a moment",
+              "setTimeout(() => {}, 1500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"room 102 is DIRTY\", () => pm.expect(pm.response.json().status).to.eql(\"DIRTY\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "room-service reacted to reservation.checked_out."
+      }
+    },
+    {
+      "name": "11 · New cleaning task (HIGH)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const t = pm.response.json().find((x) => x.reservationId === pm.collectionVariables.get(\"reservationId\"));",
+              "pm.test(\"checkout-cleaning task created\", () => pm.expect(t, \"task for this reservation\").to.be.an(\"object\"));",
+              "pm.test(\"type CHECKOUT_CLEANING, priority HIGH\", () => {",
+              "  pm.expect(t.type).to.eql(\"CHECKOUT_CLEANING\"); pm.expect(t.priority).to.eql(\"HIGH\");",
+              "});",
+              "pm.collectionVariables.set(\"taskId\", t.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks?roomId={{roomId}}&status=PENDING",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks"
+          ],
+          "query": [
+            {
+              "key": "roomId",
+              "value": "{{roomId}}"
+            },
+            {
+              "key": "status",
+              "value": "PENDING"
+            }
+          ]
+        },
+        "description": "cleaning-service created a checkout-cleaning task from the same event."
+      }
+    },
+    {
+      "name": "12 · Guest earned loyalty points",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const g = pm.response.json();",
+              "const earned = g.loyaltyPointsBalance - Number(pm.collectionVariables.get(\"pointsBefore\"));",
+              "pm.test(`earned ${pm.collectionVariables.get(\"totalAmount\")} points`, () =>",
+              "  pm.expect(earned).to.eql(Math.floor(Number(pm.collectionVariables.get(\"totalAmount\")))));",
+              "console.log(`${g.fullName}: +${earned} points, now ${g.loyaltyPointsBalance} (${g.tier})`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{guestUrl}}/guests/{{guestId}}",
+          "host": [
+            "{{guestUrl}}"
+          ],
+          "path": [
+            "guests",
+            "{{guestId}}"
+          ]
+        },
+        "description": "guest-service credited 1 point per USD of the stay from the same event."
+      }
+    },
+    {
+      "name": "13 · Assign the task",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks/{{taskId}}/assign",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks",
+            "{{taskId}}",
+            "assign"
+          ]
+        },
+        "description": "Housekeeping assigns a cleaner.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assignedStaffName\": \"Dara\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "14 · Start cleaning",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"IN_PROGRESS\", () => pm.expect(pm.response.json().status).to.eql(\"IN_PROGRESS\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks/{{taskId}}/start",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks",
+            "{{taskId}}",
+            "start"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "15 · Finish cleaning",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"COMPLETED\", () => pm.expect(pm.response.json().status).to.eql(\"COMPLETED\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{cleaningUrl}}/tasks/{{taskId}}/complete",
+          "host": [
+            "{{cleaningUrl}}"
+          ],
+          "path": [
+            "tasks",
+            "{{taskId}}",
+            "complete"
+          ]
+        },
+        "description": "Publishes cleaning.task.completed.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"completedBy\": \"Dara\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "16 · Room 102 → AVAILABLE_CLEAN",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// events are asynchronous: give the consumer a moment",
+              "setTimeout(() => {}, 1500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"room 102 is AVAILABLE_CLEAN\", () => pm.expect(pm.response.json().status).to.eql(\"AVAILABLE_CLEAN\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{roomUrl}}/rooms/{{roomId}}",
+          "host": [
+            "{{roomUrl}}"
+          ],
+          "path": [
+            "rooms",
+            "{{roomId}}"
+          ]
+        },
+        "description": "room-service consumed cleaning.task.completed: the room can be sold again."
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://<codespace-name>-80.app.github.dev"
+    },
+    {
+      "key": "guestUrl",
+      "value": "{{baseUrl}}",
+      "description": "guest-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-guest-service.onrender.com"
+    },
+    {
+      "key": "roomUrl",
+      "value": "{{baseUrl}}",
+      "description": "room-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-room-service.onrender.com"
+    },
+    {
+      "key": "reservationUrl",
+      "value": "{{baseUrl}}",
+      "description": "reservation-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-reservation-service.onrender.com"
+    },
+    {
+      "key": "cleaningUrl",
+      "value": "{{baseUrl}}",
+      "description": "cleaning-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-cleaning-service.onrender.com"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "guestId",
+      "value": "30000000-0000-4000-8000-000000000002"
+    },
+    {
+      "key": "roomId",
+      "value": "20000000-0000-4000-8000-000000000102"
+    },
+    {
+      "key": "checkIn",
+      "value": ""
+    },
+    {
+      "key": "checkOut",
+      "value": ""
+    },
+    {
+      "key": "idemKey",
+      "value": ""
+    },
+    {
+      "key": "reservationId",
+      "value": ""
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    },
+    {
+      "key": "pointsBefore",
+      "value": ""
+    },
+    {
+      "key": "totalAmount",
+      "value": ""
+    }
+  ]
+}

@@ -48,4 +48,7 @@ jobs:
       - name: Event JSON Schemas, dashboard, Postman collection
         run: |
           npx --yes -p ajv-cli@5 -p ajv-formats@3 ajv compile --spec=draft2020 -c ajv-formats -s 'contracts/events/*.json'
-          jq empty infra/grafana/dashboards/*.json tests/*.json
+          jq empty infra/grafana/dashboards/*.json infra/grafana/cloud/*.json tests/*.json
+
+      - name: Render Blueprint
+        run: pipx run check-jsonschema --schemafile https://render.com/schema/render.yaml.json render.yaml

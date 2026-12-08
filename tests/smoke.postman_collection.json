@@ -1,13 +1,33 @@
 {
   "info": {
     "name": "HPMS smoke",
-    "description": "Guide \u00a713.4: 5 requests that are safe to repeat on the live system. Run after every deploy:\nnpx newman run tests/smoke.postman_collection.json --env-var baseUrl=https://api.<domain> --env-var apiKey=<key>",
+    "description": "Guide §13.4: 5 requests that are safe to repeat on the live system. Run after every deploy:\nnpx newman run tests/smoke.postman_collection.json --env-var baseUrl=https://api.<domain> --env-var apiKey=<key>",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "baseUrl",
       "value": "http://localhost:8080"
+    },
+    {
+      "key": "guestUrl",
+      "value": "{{baseUrl}}",
+      "description": "guest-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-guest-service.onrender.com"
+    },
+    {
+      "key": "roomUrl",
+      "value": "{{baseUrl}}",
+      "description": "room-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-room-service.onrender.com"
+    },
+    {
+      "key": "reservationUrl",
+      "value": "{{baseUrl}}",
+      "description": "reservation-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-reservation-service.onrender.com"
+    },
+    {
+      "key": "cleaningUrl",
+      "value": "{{baseUrl}}",
+      "description": "cleaning-service. Docker Compose/Codespaces: leave as {{baseUrl}} (Caddy routes by path). Render: https://hpms-cleaning-service.onrender.com"
     },
     {
       "key": "apiKey",
@@ -37,9 +57,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/rooms",
+          "raw": "{{roomUrl}}/rooms",
           "host": [
-            "{{baseUrl}}"
+            "{{roomUrl}}"
           ],
           "path": [
             "rooms"
@@ -64,9 +84,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/guests?limit=1",
+          "raw": "{{guestUrl}}/guests?limit=1",
           "host": [
-            "{{baseUrl}}"
+            "{{guestUrl}}"
           ],
           "path": [
             "guests"
@@ -97,9 +117,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/tasks?status=PENDING",
+          "raw": "{{cleaningUrl}}/tasks?status=PENDING",
           "host": [
-            "{{baseUrl}}"
+            "{{cleaningUrl}}"
           ],
           "path": [
             "tasks"
@@ -141,9 +161,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/reservations/availability?roomTypeId={{stdRoomTypeId}}&checkIn={{checkIn}}&checkOut={{checkOut}}",
+          "raw": "{{reservationUrl}}/reservations/availability?roomTypeId={{stdRoomTypeId}}&checkIn={{checkIn}}&checkOut={{checkOut}}",
           "host": [
-            "{{baseUrl}}"
+            "{{reservationUrl}}"
           ],
           "path": [
             "reservations",
@@ -189,9 +209,9 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/reservations",
+          "raw": "{{reservationUrl}}/reservations",
           "host": [
-            "{{baseUrl}}"
+            "{{reservationUrl}}"
           ],
           "path": [
             "reservations"
