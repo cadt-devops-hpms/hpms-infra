@@ -8,10 +8,6 @@ services:
     ports:
       - '8080:8080'
 
-  rabbitmq:
-    ports:
-      - '127.0.0.1:5672:5672' # lets `npm run start:dev` on the laptop join the same broker
-
   guest-service:
     build: ${GUEST_SERVICE_SRC:-../hpms-guest-service}
     image: hpms-guest-service:dev

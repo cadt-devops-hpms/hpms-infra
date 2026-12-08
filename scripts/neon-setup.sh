@@ -22,9 +22,15 @@ if [ -z "${NEON_OWNER_URL:-}" ]; then
   echo
 fi
 
+# Accept the bare URL or Neon's snippets (psql '...', quotes, spaces): keep only the URL.
+NEON_OWNER_URL="$(printf '%s' "$NEON_OWNER_URL" | grep -oE "postgres(ql)?://[^'\" ]+" | head -n 1 || true)"
 # postgresql://user:password@host[:port]/db?params  ->  libpq variables (not visible in `ps`).
 re='^postgres(ql)?://([^:/@]+):([^@]+)@([^/:?]+)(:([0-9]+))?/([^?]+)'
-[[ "$NEON_OWNER_URL" =~ $re ]] || { echo "That doesn't look like postgresql://user:password@host/db" >&2; exit 1; }
+if ! [[ "$NEON_OWNER_URL" =~ $re ]]; then
+  echo "No postgresql://user:password@host/db URL in what you pasted. Your clipboard probably holds" >&2
+  echo "something else: click Copy snippet in Neon's Connect dialog again, then rerun." >&2
+  exit 1
+fi
 export PGUSER="${BASH_REMATCH[2]}" PGPASSWORD="${BASH_REMATCH[3]}" PGHOST="${BASH_REMATCH[4]}"
 export PGPORT="${BASH_REMATCH[6]:-5432}" PGDATABASE="${BASH_REMATCH[7]}"
 export PGSSLMODE="${PGSSLMODE:-require}"

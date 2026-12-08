@@ -1,4 +1,4 @@
-# Guide §12.1: logs (Alloy -> Loki) and metrics (Prometheus <- services, cAdvisor, RabbitMQ),
+# Guide §12.1: logs (Alloy -> Loki) and metrics (Prometheus <- services, cAdvisor),
 # both shown in Grafana. Grafana is public through Caddy (GRAFANA_HOST); Prometheus and the
 # direct Grafana port are bound to 127.0.0.1 (SSH tunnel on the VM, localhost on a laptop).
 # Pin each `latest` to the version that works after the first deploy.

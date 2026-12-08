@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 if [ ! -f .env ]; then
   cp .env.example .env
   for v in API_KEY POSTGRES_PASSWORD GUEST_DB_PASSWORD ROOM_DB_PASSWORD \
-           RESERVATION_DB_PASSWORD CLEANING_DB_PASSWORD RABBITMQ_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+           RESERVATION_DB_PASSWORD CLEANING_DB_PASSWORD GRAFANA_ADMIN_PASSWORD; do
     sed -i "s/^$v=.*/$v=$(openssl rand -hex 16)/" .env
   done
   # Plain HTTP on :80 inside the codespace; GitHub's port forwarding adds HTTPS.

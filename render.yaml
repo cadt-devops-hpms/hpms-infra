@@ -2,9 +2,9 @@
 #
 # Same Docker Hub images as Docker Compose, different surroundings:
 #   PostgreSQL  -> Neon (one role + database per service: scripts/neon-setup.sh)
-#   RabbitMQ    -> CloudAMQP (free "Little Lemur" plan)
 #   Prometheus, Loki, Grafana -> Grafana Cloud (logs pushed by each service, metrics scraped)
 #   Caddy       -> none: each service has its own public URL and checks X-Api-Key itself.
+#   Events      -> POST /events between the services (with X-Api-Key), as under Docker Compose.
 #
 # Free instances sleep after 15 min without traffic and take about a minute to wake up
 # (DEMO.md: wake them before presenting). CI deploys an exact image tag through each service's
@@ -14,8 +14,6 @@ envVarGroups:
   - name: hpms-shared
     envVars:
       - key: API_KEY # writes need X-Api-Key: 32 hex characters (openssl rand -hex 16)
-        sync: false
-      - key: RABBITMQ_URL # CloudAMQP: amqps://user:password@host/vhost
         sync: false
       - key: LOKI_URL # Grafana Cloud > Loki > URL, e.g. https://logs-prod-xxx.grafana.net
         sync: false
@@ -78,7 +76,9 @@ services:
         value: https://hpms-guest-service.onrender.com
       - key: ROOM_SERVICE_URL
         value: https://hpms-room-service.onrender.com
-      # A sleeping guest or room service needs about a minute to answer the first call.
+      - key: CLEANING_SERVICE_URL # check-out events (POST /events)
+        value: https://hpms-cleaning-service.onrender.com
+      # A sleeping service needs about a minute to answer the first call or event.
       - key: REST_TIMEOUT_MS
         value: 60000
       - fromGroup: hpms-shared
@@ -96,4 +96,8 @@ services:
         value: cleaning-service
       - key: DATABASE_URL # CLEANING_DATABASE_URL from render-secrets.env
         sync: false
+      - key: ROOM_SERVICE_URL # task completed / maintenance events (POST /events)
+        value: https://hpms-room-service.onrender.com
+      - key: REST_TIMEOUT_MS
+        value: 60000
       - fromGroup: hpms-shared

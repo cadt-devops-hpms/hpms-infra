@@ -1,16 +1,15 @@
 # Guide §9.2: the whole application on the VM, from Docker Hub images.
 #   docker compose --env-file .env --env-file deploy/versions.env \
 #     -f docker-compose.yml -f docker-compose.observability.yml up -d
-# Only Caddy publishes ports to the internet. Postgres and the RabbitMQ UI are bound to
-# 127.0.0.1, because Docker-published ports bypass ufw.
+# Only Caddy publishes ports to the internet. Postgres is bound to 127.0.0.1, because
+# Docker-published ports bypass ufw. The services send each other events with POST /events
+# on the internal network; Caddy has no /events route, so nobody outside can send one.
 name: hpms
 
 x-app: &app
   restart: unless-stopped
   depends_on:
     postgres:
-      condition: service_healthy
-    rabbitmq:
       condition: service_healthy
   logging:
     driver: json-file
@@ -55,24 +54,6 @@ services:
       timeout: 3s
       retries: 20
 
-  rabbitmq:
-    image: rabbitmq:4-management-alpine
-    hostname: rabbitmq # the data dir is named after the host; keep it fixed
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: hpms
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-    volumes:
-      - rabbitmq:/var/lib/rabbitmq
-      - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
-    ports:
-      - '127.0.0.1:15672:15672'
-    healthcheck:
-      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
-      interval: 10s
-      timeout: 5s
-      retries: 12
-
   guest-service:
     <<: *app
     image: ${DOCKERHUB_USER}/hpms-guest-service:${GUEST_SERVICE_TAG:-latest}
@@ -81,7 +62,6 @@ services:
       PORT: 3001
       DOCS_PREFIX: guests
       DATABASE_URL: postgresql://guest_user:${GUEST_DB_PASSWORD}@postgres:5432/guest_db
-      RABBITMQ_URL: amqp://hpms:${RABBITMQ_PASSWORD}@rabbitmq:5672
 
   room-service:
     <<: *app
@@ -91,7 +71,6 @@ services:
       PORT: 3002
       DOCS_PREFIX: rooms
       DATABASE_URL: postgresql://room_user:${ROOM_DB_PASSWORD}@postgres:5432/room_db
-      RABBITMQ_URL: amqp://hpms:${RABBITMQ_PASSWORD}@rabbitmq:5672
 
   reservation-service:
     <<: *app
@@ -101,9 +80,9 @@ services:
       PORT: 3003
       DOCS_PREFIX: reservations
       DATABASE_URL: postgresql://reservation_user:${RESERVATION_DB_PASSWORD}@postgres:5432/reservation_db
-      RABBITMQ_URL: amqp://hpms:${RABBITMQ_PASSWORD}@rabbitmq:5672
       GUEST_SERVICE_URL: http://guest-service:3001
       ROOM_SERVICE_URL: http://room-service:3002
+      CLEANING_SERVICE_URL: http://cleaning-service:3004 # check-out events
 
   cleaning-service:
     <<: *app
@@ -113,10 +92,9 @@ services:
       PORT: 3004
       DOCS_PREFIX: tasks
       DATABASE_URL: postgresql://cleaning_user:${CLEANING_DB_PASSWORD}@postgres:5432/cleaning_db
-      RABBITMQ_URL: amqp://hpms:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      ROOM_SERVICE_URL: http://room-service:3002 # task completed / maintenance events
 
 volumes:
   pgdata:
-  rabbitmq:
   caddy_data:
   caddy_config:

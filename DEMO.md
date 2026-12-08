@@ -74,8 +74,8 @@ checked. (To rehearse in one go: **Run collection** → 16 requests, 31 checks, 
 | 04 | Book room 102 | **201**, `CONFIRMED`, `totalAmount: "45"` | "Reservation asked guest-service whether the guest exists and room-service for the rate." |
 | 05 | Same request again | **200**, header `Idempotent-Replayed: true`, same `id` | "A retry never creates a second booking." |
 | 06 | Another booking, same night | **409** | "A PostgreSQL exclusion constraint refuses overlapping bookings, even at the same millisecond." |
-| 07 | Check in | `CHECKED_IN` | "Reservation publishes `reservation.checked_in` to RabbitMQ." |
-| 08 | Room 102 | **`OCCUPIED`** | "We never called room-service: it reacted to the event." |
+| 07 | Check in | `CHECKED_IN` | "Reservation sends the event `reservation.checked_in` to room-service, in the background." |
+| 08 | Room 102 | **`OCCUPIED`** | "Nobody set the room by hand: room-service reacted to the event." |
 | 09 | Check out | `CHECKED_OUT` | "One event, three services react:" |
 | 10 | Room 102 | **`DIRTY`** | room-service |
 | 11 | Cleaning task | **CHECKOUT_CLEANING**, **HIGH** | cleaning-service |
@@ -154,8 +154,9 @@ Then click **Authorize** in tab 2 and paste the key.
 `POST /reservations/{id}/check-in` → `CHECKED_IN`.
 Tab 1: `GET /rooms/{id}` with room 102 → **`OCCUPIED`**.
 
-> *Say:* "We never called room-service. Reservation published `reservation.checked_in` to
-> RabbitMQ and room-service reacted."
+> *Say:* "Nobody changed the room by hand. Check-in answered at once; in the background,
+> reservation sent the event `reservation.checked_in` to room-service, which reacted. A failed
+> delivery is retried 3 times."
 
 ### 3.6 Check out: one event, three services react (tabs 2, 1, 3, 4)
 
@@ -178,7 +179,7 @@ Tab 1: room 102 is **`AVAILABLE_CLEAN`** again. The full cycle is done.
 ### 3.8 Observability (tab 5)
 
 - **HPMS Overview** (time range *Last 15 minutes*): services up, requests per second, p95
-  latency, the **409** you caused, CPU and memory per container, queue depth.
+  latency, the **409** you caused, CPU and memory per container, event deliveries.
 - **Explore → Loki**, query `{level="warn"}` → the 409 from the double booking, logged by reservation-service.
   (The 401 never reaches a service: Caddy rejects it and logs it as an ordinary access-log line.)
 - To follow one request: copy a request ID from a log line and run
@@ -217,7 +218,7 @@ Expected: `1 201` and `9 409`. Pick other dates to run it again.
 | Room still `DIRTY` at the end | The task is not `COMPLETED`. Do assign → start → complete in that order. |
 | A container is down | `docker ps -a --format '{{.Names}}  {{.Status}}'`, then `bash scripts/codespace-up.sh`. |
 | Grafana panels empty | Set the time range to *Last 15 minutes* and wait 15 seconds for the next scrape. |
-| Opened port 5432, 9090 or 15672 | Those are the database, Prometheus and RabbitMQ, not web pages for the demo. Keep them **private**. |
+| Opened port 5432 or 9090 | Those are the database and Prometheus, not web pages for the demo. Keep them **private**. |
 
 ## 6. Plan C: no internet at the venue
 

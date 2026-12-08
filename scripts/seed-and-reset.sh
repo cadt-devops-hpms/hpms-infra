@@ -59,13 +59,4 @@ INSERT INTO "Guest" (id, "fullName", email, phone, tier, "loyaltyPointsBalance",
   ('30000000-0000-4000-8000-000000000002', 'Chan Sophea', 'sophea@example.com', '+855 12 000 002', 'BRONZE', 0, 0, now());
 SQL
 
-# Leftover events from the last rehearsal, and dead letters (every *.dlq must be 0 before the demo).
-if [ "$MODE" = "--render" ]; then
-  echo "RabbitMQ is CloudAMQP here: check its RabbitMQ Manager > Queues, every *.dlq should be 0."
-else
-  for q in room-service.q cleaning-service.q guest-service.q \
-           room-service.dlq cleaning-service.dlq guest-service.dlq; do
-    $DC exec -T rabbitmq rabbitmqctl purge_queue "$q" > /dev/null 2>&1 || echo "  (queue $q not declared yet, skipped)"
-  done
-fi
 echo 'Reset: rooms 101 + 102 AVAILABLE_CLEAN, guests Sok Dara + Chan Sophea with 0 points.'

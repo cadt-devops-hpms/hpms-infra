@@ -323,7 +323,7 @@
             "check-in"
           ]
         },
-        "description": "Publishes reservation.checked_in to RabbitMQ."
+        "description": "Sends reservation.checked_in to room-service (POST /events) in the background."
       }
     },
     {

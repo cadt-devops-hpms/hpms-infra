@@ -373,7 +373,7 @@
     },
     {
       "id": 8,
-      "title": "7 \u00b7 Queue depth",
+      "title": "7 \u00b7 Event deliveries",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -392,8 +392,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (queue) (rabbitmq_queue_messages_ready)",
-          "legendFormat": "{{queue}}"
+          "expr": "sum by (subscriber, outcome) (increase(hpms_event_deliveries_total[5m]))",
+          "legendFormat": "{{subscriber}} {{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -416,7 +416,7 @@
           "sort": "desc"
         }
       },
-      "description": "Events waiting. Any *.dlq above 0 = failed events."
+      "description": "Events sent to other services (POST /events). \"failed\" or \"rejected\" above 0 = an event was lost: find it in the logs with \"Event delivery failed\"."
     },
     {
       "id": 9,

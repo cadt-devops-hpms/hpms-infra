@@ -14,8 +14,3 @@ scrape_configs:
   - job_name: cadvisor
     static_configs:
       - targets: ['cadvisor:8080']
-
-  - job_name: rabbitmq
-    metrics_path: /metrics/per-object # per-queue numbers; /metrics only gives totals
-    static_configs:
-      - targets: ['rabbitmq:15692']
