@@ -12,6 +12,19 @@ Internet ── Caddy :443 (TLS, X-Request-ID, X-Api-Key on writes)
             grafana.<domain> → Grafana ← Prometheus (services, cAdvisor) + Loki ← Alloy (container logs)
 ```
 
+## Live deployment
+
+The 4 services run on Render (free plan, Singapore), each with its own Neon PostgreSQL database. See [RENDER.md](RENDER.md).
+
+| Service | API | Swagger UI (docs) |
+|---|---|---|
+| guest | https://hpms-guest-service.onrender.com/guests | https://hpms-guest-service.onrender.com/guests/docs |
+| room | https://hpms-room-service.onrender.com/rooms | https://hpms-room-service.onrender.com/rooms/docs |
+| reservation | https://hpms-reservation-service.onrender.com/reservations | https://hpms-reservation-service.onrender.com/reservations/docs |
+| cleaning | https://hpms-cleaning-service.onrender.com/tasks | https://hpms-cleaning-service.onrender.com/tasks/docs |
+
+Each service also serves `/health` and `/{prefix}/docs-json`. Free services sleep after 15 idle minutes, so wake them a few minutes before a demo. Writes need the `X-Api-Key` header.
+
 ## Layout
 
 | Path | What |
@@ -24,7 +37,7 @@ Internet ── Caddy :443 (TLS, X-Request-ID, X-Api-Key on writes)
 | `infra/{prometheus,loki,alloy,grafana}` | Config. Grafana provisions both datasources and the **HPMS Overview** dashboard. |
 | `contracts/` | `contracts.ts` (copy into each service) and one JSON Schema per event type. |
 | `deploy/versions.env` | The image tag per service. Its git history is the deploy history. |
-| `scripts/` | `clone-all.sh`, `seed-and-reset.sh` (`--render` for Neon), `concurrency-demo.sh`, `neon-setup.sh` |
+| `scripts/` | `clone-all.sh`, `seed-and-reset.sh` (`--render` for Neon), `concurrency-demo.sh`, `error-demo.sh` (a failed request to trace in Loki), `neon-setup.sh` |
 | `tests/smoke.postman_collection.json` | 5 smoke requests that are safe to repeat; run after every deploy. |
 | `render.yaml` | Render Blueprint: the 4 services in the cloud, with Neon and Grafana Cloud. See [RENDER.md](RENDER.md). |
 | `infra/grafana/cloud/` | The same dashboard for Grafana Cloud (Render deployment). |
@@ -90,7 +103,7 @@ one service with an older SHA.
 
 ## Demo (guide §14)
 
-Step-by-step presentation script, including the GitHub Codespaces backup: [DEMO.md](DEMO.md).
+Presentation plan and live-demo script (API on Render, Grafana and Loki on the laptop, backups): [DEMO.md](DEMO.md).
 
 Cloud deployment on Render (Neon, Grafana Cloud), setup and demo day: [RENDER.md](RENDER.md).
 

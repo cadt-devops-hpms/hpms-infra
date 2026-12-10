@@ -134,4 +134,4 @@ minutes, and the free hours stop counting.
 | Service fails to start, log mentions the database | Wrong `DATABASE_URL`: it must end with `?sslmode=require` and use the matching line of `render-secrets.env`. |
 | No logs in Grafana Cloud | Check `LOKI_URL` (no `/loki/api/v1/push`), `LOKI_USER`, `LOKI_TOKEN` (needs `logs:write`). Errors from the log shipper appear in the service's Render log. |
 | Panels empty | Scrape jobs missing, named differently, or wrong token (Grafana shows the job as failing). |
-| Services "suspended" in Render | The 750 free hours ran out: check for a scrape job or monitor left on. They return next month, or switch to Codespaces (DEMO.md). |
+| Services "suspended" in Render | The 750 free hours ran out: check for a scrape job or monitor left on. They return next month; meanwhile run the demo on the laptop (DEMO.md §8). |
